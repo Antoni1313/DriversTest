@@ -1,13 +1,16 @@
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QTimer, QUrl
+from PyQt6.QtMultimedia import QSoundEffect
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-import winsound
+import numpy as np
 import random
 import time
-import threading
 import sys
+import wave
+import tempfile
+import os
 
 class Ui_MainWindow(object):
     def __init__(self):
@@ -57,6 +60,8 @@ class Ui_MainWindow(object):
         self.results = {}
         self._translate = QtCore.QCoreApplication.translate
 
+        self.setupAudio()
+
     def setupMainWindow(self, MainWindow):
         self.mainWindow = MainWindow
         self.mainWindow.keyPressEvent = self.keyPressEvent
@@ -91,6 +96,40 @@ class Ui_MainWindow(object):
         
         self.setupMainMenu("Drivers Test", "Press SPACE to start")
         QtCore.QMetaObject.connectSlotsByName(self.mainWindow)
+
+    def setupAudio(self):
+        low_beep_path = self.create_wav_file(400, 500, "low_beep.wav")
+        high_beep_path = self.create_wav_file(1000, 500, "high_beep.wav")
+
+        self.sound_low = QSoundEffect()
+        self.sound_low.setSource(QUrl.fromLocalFile(low_beep_path))
+        self.sound_low.setVolume(1.0)
+
+        self.sound_high = QSoundEffect()
+        self.sound_high.setSource(QUrl.fromLocalFile(high_beep_path))
+        self.sound_high.setVolume(1.0)
+
+    def create_wav_file(self, frequency, duration_ms, filename):
+        sample_rate = 44100
+        num_samples = int(sample_rate * (duration_ms / 1000))
+        t = np.linspace(0, duration_ms / 1000, num_samples, False)
+        wave_data = np.sin(frequency * t * 2 * np.pi)
+        fade_duration_ms = 10
+        fade_samples = int(sample_rate * (fade_duration_ms / 1000))
+        envelope = np.ones(num_samples)
+        envelope[:fade_samples] = np.linspace(0.0, 1.0, fade_samples)
+        envelope[-fade_samples:] = np.linspace(1.0, 0.0, fade_samples)
+        wave_data = wave_data * envelope
+        audio = (wave_data * 32767).astype(np.int16).tobytes()
+        filepath = os.path.join(tempfile.gettempdir(), filename)
+        
+        with wave.open(filepath, 'wb') as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(audio)
+            
+        return filepath
 
     def getCurrentResults(self, xRange, yRange):
         return [self.results[f"test{i}"] for i in range(xRange, yRange)]
@@ -164,7 +203,7 @@ class Ui_MainWindow(object):
         if self.clickedEarly:
             return 
         self.isInWaitingPhase = False
-        threading.Thread(target=winsound.Beep, args=(1000, 500)).start()
+        self.sound_high.play()
         self.startTime = time.perf_counter()
 
     def thirdTest(self, isIntroductory):
@@ -216,12 +255,12 @@ class Ui_MainWindow(object):
             return
         self.resetTimer()
         if self.pickedSound == "LOW":
-            threading.Thread(target=winsound.Beep, args=(400, 500)).start()
+            self.sound_low.play()
             self.pickedSound = None
             self.actionTimer.timeout.connect(self.restartFourthTest)
             self.actionTimer.start(1000)
         else:
-            threading.Thread(target=winsound.Beep, args=(2000, 500)).start()
+            self.sound_high.play()
             self.pickedSound = None
             self.isInWaitingPhase = False
             self.startTime = time.perf_counter()
